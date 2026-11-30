@@ -67,7 +67,7 @@ static const char encryption_type_sample_aes_cenc[] = "SAMPLE-AES-CTR";
 static const char sample_aes_cenc_uri_prefix[] = "data:text/plain;base64,";
 #endif // NGX_HAVE_OPENSSL_EVP
 
-static vod_str_t m3u8_ts_suffix = vod_string(".jpeg\n");
+static vod_str_t m3u8_ts_suffix = vod_string(".html\n");
 static vod_str_t m3u8_m4s_suffix = vod_string(".m4s\n");
 static vod_str_t m3u8_vtt_suffix = vod_string(".vtt\n");
 
@@ -1309,6 +1309,7 @@ m3u8_builder_build_master_playlist(
 	uint32_t flags;
 	bool_t iframe_playlist;
 	size_t max_video_stream_inf;
+	size_t variant_uri_size = 0;
 	size_t base_url_len;
 	size_t result_size;
 	u_char* p;
@@ -1329,6 +1330,15 @@ m3u8_builder_build_master_playlist(
 	if (rc != VOD_OK)
 	{
 		return rc;
+	}
+
+	// Note: when the muxed flag is not set, the adaptation sets can contain only subtitles,
+	//		the variants require an audio/video track
+	if (adaptation_sets.first->type == ADAPTATION_TYPE_SUBTITLE)
+	{
+		vod_log_error(VOD_LOG_ERR, request_context->log, 0,
+			"m3u8_builder_build_master_playlist: no audio/video tracks");
+		return VOD_BAD_REQUEST;
 	}
 
 	iframe_playlist = conf->output_iframes_playlist &&
@@ -1422,19 +1432,23 @@ m3u8_builder_build_master_playlist(
 				cur_track = cur_track_ptr[1];
 			}
 
-			variant_set_size += vod_max(cur_track->file_info.uri.len, media_set->uri.len);
+			variant_uri_size += vod_max(cur_track->file_info.uri.len, media_set->uri.len);
 		}
+
+		variant_set_size += variant_uri_size;
 	}
 
-	result_size += variant_set_size * variant_set_count;
+	result_size += (size_t)variant_set_size * variant_set_count;
 
 	// iframe playlist
 	if (iframe_playlist)
 	{
+		// Note: the iframe urls embed the uri of each variant, same as the stream urls
 		result_size +=
 			(sizeof(m3u8_iframe_stream_inf) - 1 + 3 * VOD_INT32_LEN + MAX_CODEC_NAME_SIZE + sizeof("\"\n\n") - 1 +
 				base_url_len - conf->index_file_name_prefix.len + conf->iframes_file_name_prefix.len + 
-				sizeof(M3U8_VIDEO_RANGE_SDR) - 1) * adaptation_sets.first->count;
+				sizeof(M3U8_VIDEO_RANGE_SDR) - 1) * adaptation_sets.first->count +
+			variant_uri_size;
 	}
 
 	// allocate the buffer

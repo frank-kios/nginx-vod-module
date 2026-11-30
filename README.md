@@ -1,5 +1,47 @@
 # My Change
-* Change ts file extension from .ts to .jpeg
+* Change ts file extension from .ts to .html
+* Change ts segment Content-Type from video/MP2T to text/html
+
+## Disable gzip for segments
+
+nginx always compresses `text/html` responses when `gzip on` is set - `text/html` cannot be removed
+using `gzip_types`. Since the ts segments are now returned as `text/html`, any location that has
+`gzip on` (including the sample configurations below, that use it for the manifests) will also
+compress the segments. Segments are already-compressed binary data, so this only wastes CPU,
+and it also removes the `Content-Length` header and disables range requests on them.
+
+Option 1 - disable gzip on the whole HLS location (simplest, manifests are not compressed either):
+```nginx
+location /hls/ {
+	vod hls;
+
+	gzip off;
+}
+```
+
+Option 2 - keep gzip for the manifests, and disable it only for the segments:
+```nginx
+location /hls/ {
+	vod hls;
+
+	gzip on;
+	gzip_types application/vnd.apple.mpegurl;
+
+	if ($uri ~ "\.html$") {
+		gzip off;
+	}
+}
+```
+
+Notes:
+* The regex in option 2 resets the nginx captures - if the location is a regex location and its directives
+	use `$1`, `$2` etc. (e.g. `vod_hls_encryption_key_uri "skd://entry-$2"`), use option 1 instead.
+* To verify, request a segment with `Accept-Encoding: gzip` - the response must not have
+	a `Content-Encoding: gzip` header:
+
+	`curl -s -o /dev/null -D - -H "Accept-Encoding: gzip" http://<host>/hls/<file>/seg-1-v1-a1.html`
+* If there is a CDN / proxy in front of nginx, disable its compression and html rewriting / minification
+	for the segment urls as well.
 
 # NGINX-based VOD Packager
 ## nginx-vod-module [![Build Status](https://travis-ci.org/kaltura/nginx-vod-module.svg?branch=master)](https://travis-ci.org/kaltura/nginx-vod-module)

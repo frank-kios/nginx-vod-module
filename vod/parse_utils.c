@@ -196,6 +196,12 @@ parse_utils_extract_track_tokens(u_char* start_pos, u_char* end_pos, track_mask_
 			// no index => all streams of the media type
 			vod_track_mask_set_all_bits(result[media_type]);
 		}
+		else if (stream_index > MAX_TRACK_COUNT)
+		{
+			// the index is outside the track mask, fail the parsing by returning
+			//	the position of the invalid token (all callers require end_pos)
+			return start_pos - 1;
+		}
 		else
 		{
 			vod_set_bit(result[media_type], stream_index - 1);
